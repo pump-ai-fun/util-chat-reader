@@ -1,0 +1,8 @@
+{
+  "profiles": {
+    "ChatReader": {
+      "commandName": "Project",
+      "commandLineArgs": "--token H27BM5y9rjrFbnq3zBkfKGjdM36cHb5cPfJvQS2Mpump"
+    }
+  }
+}

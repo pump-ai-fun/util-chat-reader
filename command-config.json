@@ -1,0 +1,8 @@
+{
+  "Commands": ["!glow", "!wave", "!shake"],
+  "VoteModeEnabled": true,
+  "VoteWindowSeconds": 60,
+  "EnforceOneVotePerUser": true,
+  "EmitOnWindowClose": true,
+  "CaseInsensitive": true
+}
