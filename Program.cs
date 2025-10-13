@@ -1,4 +1,5 @@
 using ChatReader;
+using ChatReader.Control;
 using Serilog;
 using Spectre.Console.Cli;
 using System.ComponentModel;
@@ -165,43 +166,30 @@ public sealed class ReadChatCommand : AsyncCommand<ReadChatSettings>
         {
             var reader = new PlaywrightChatReader(cfg, sink, cts.Token, settings.Session, settings.SessionProfile, manualControl: isPipe);
 
-            // Control server for pipe mode to receive start/end commands
             PipeControlServer? control = null;
             if (isPipe)
             {
                 Log.Information("Control pipe server starting on '{Pipe}'", settings.Path + "-control");
+
+                var dispatcher = new ControlCommandDispatcher()
+                    .Register(new VoteStartCommand(reader))
+                    .Register(new VoteEndCommand(reader));
+
                 Task controlQueue = Task.CompletedTask;
                 object queueGate = new object();
 
                 control = new PipeControlServer(settings.Path + "-control", async cmd =>
                 {
-                    Log.Information("Control command received: {Cmd}", cmd);
-                    string lower = cmd.ToLowerInvariant();
-                    if (lower is not ("start" or "end"))
+                    void Enqueue(Func<Task> work)
                     {
-                        Log.Warning("Unknown control command: {Cmd}", cmd);
-                        return "ERROR";
+                        lock (queueGate)
+                        {
+                            controlQueue = controlQueue.ContinueWith(async _ => { try { await work(); } catch (Exception ex) { Log.Warning(ex, "Control command failed"); } }).Unwrap();
+                        }
                     }
 
-                    // Enqueue work to preserve ordering of emissions
-                    lock (queueGate)
-                    {
-                        if (lower == "start")
-                        {
-                            controlQueue = controlQueue.ContinueWith(async _ =>
-                            {
-                                try { await reader.StartVotingAsync(); } catch (Exception ex) { Log.Warning(ex, "StartVoting failed"); }
-                            }).Unwrap();
-                        }
-                        else // end
-                        {
-                            controlQueue = controlQueue.ContinueWith(async _ =>
-                            {
-                                try { await reader.EndVotingAsync(); } catch (Exception ex) { Log.Warning(ex, "EndVoting failed"); }
-                            }).Unwrap();
-                        }
-                    }
-                    return "OK"; // ACK immediately; execution happens serially in background
+                    var ack = await dispatcher.DispatchAsync(cmd, Enqueue);
+                    return ack;
                 }, cts.Token);
             }
 

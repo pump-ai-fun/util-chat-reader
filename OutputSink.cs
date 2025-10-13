@@ -9,14 +9,12 @@ public interface IEventSink : IAsyncDisposable
     Task EmitAsync(string line, CancellationToken ct = default);
 }
 
-/// <summary>No-op sink. Drops all events.</summary>
 public sealed class NullEventSink : IEventSink
 {
     public Task EmitAsync(string line, CancellationToken ct = default) => Task.CompletedTask;
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 }
 
-/// <summary>File sink (append lines, UTF8, auto-create dir).</summary>
 public sealed class FileEventSink : IEventSink
 {
     private readonly string _path;
@@ -43,7 +41,6 @@ public sealed class FileEventSink : IEventSink
     }
 }
 
-/// <summary>Named pipe (server) sink. Buffers events until a client connects. Resilient to client disconnects.</summary>
 public sealed class PipeEventSink : IEventSink
 {
     private readonly string _pipeName;
@@ -61,7 +58,8 @@ public sealed class PipeEventSink : IEventSink
 
     private NamedPipeServerStream CreateServer()
     {
-        return new NamedPipeServerStream(_pipeName, PipeDirection.Out, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+        // Duplex to allow a background read for disconnect detection
+        return new NamedPipeServerStream(_pipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
     }
 
     private async Task WaitForConnectionAsync()
@@ -70,9 +68,30 @@ public sealed class PipeEventSink : IEventSink
         {
             await _pipe.WaitForConnectionAsync();
             Log.Information("Client connected to data pipe '{Pipe}'", _pipeName);
+            _ = MonitorDisconnectAsync(_pipe);
             await FlushPendingAsync();
         }
         catch { }
+    }
+
+    private async Task MonitorDisconnectAsync(NamedPipeServerStream pipe)
+    {
+        var buf = new byte[1];
+        try
+        {
+            while (pipe.IsConnected)
+            {
+                // This will block until client closes (returns 0) or errors
+                int n = await pipe.ReadAsync(buf.AsMemory(0, 1));
+                if (n == 0) break;
+            }
+        }
+        catch { }
+        finally
+        {
+            Log.Information("Data pipe disconnect detected. Recreating server '{Pipe}'", _pipeName);
+            ResetServer();
+        }
     }
 
     private async Task FlushPendingAsync()
@@ -92,9 +111,9 @@ public sealed class PipeEventSink : IEventSink
                 await _pipe.WriteAsync(bytes.AsMemory(0, bytes.Length));
                 await _pipe.FlushAsync();
             }
-            catch (IOException)
+            catch (IOException ioEx)
             {
-                // disconnected while flushing; requeue and recreate
+                Log.Information(ioEx, "Data pipe write failed while flushing (Pipe is broken). Recreating server.");
                 lock (_pending) { _pending.Enqueue(next); }
                 ResetServer();
                 break;
@@ -107,7 +126,6 @@ public sealed class PipeEventSink : IEventSink
             }
             catch (InvalidOperationException)
             {
-                // "Pipe hasn't been connected yet" or similar race
                 lock (_pending) { _pending.Enqueue(next); }
                 ResetServer();
                 break;
@@ -140,8 +158,9 @@ public sealed class PipeEventSink : IEventSink
             await _pipe.WriteAsync(bytes.AsMemory(0, bytes.Length), ct);
             await _pipe.FlushAsync(ct);
         }
-        catch (IOException)
+        catch (IOException ioEx)
         {
+            Log.Information(ioEx, "Data pipe write failed (Pipe is broken). Recreating server.");
             lock (_pending) { _pending.Enqueue(line); }
             ResetServer();
         }
@@ -152,7 +171,6 @@ public sealed class PipeEventSink : IEventSink
         }
         catch (InvalidOperationException)
         {
-            // e.g., "Pipe hasn't been connected yet" race; buffer and recreate
             lock (_pending) { _pending.Enqueue(line); }
             ResetServer();
         }

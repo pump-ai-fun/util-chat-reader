@@ -97,10 +97,8 @@ public sealed class Voting : IAsyncDisposable
     {
         if (_control == null) return false;
         var ok = await SendAndAckAsync("end");
-        if (!_cfg.ReuseConnections)
-        {
-            await DisposeClientsAsync();
-        }
+        // IMPORTANT: do not dispose here; caller may still need to read vote_result on the data pipe.
+        // Disposal is handled by the caller (await using) or explicitly after WaitForVoteResultAsync.
         return ok;
     }
 

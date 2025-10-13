@@ -56,7 +56,7 @@ public sealed class PlaywrightChatReader : IAsyncDisposable
         // Emit minimal feedback to sink and console
         await _sink.EmitAsync($"vote_start|{now:O}");
         try { Console.Error.WriteLine($"[control] voting started at {now:O}"); } catch { }
-        Log.Information("Voting window started (manual)");
+        Log.Information("Voting window started (via command)");
     }
 
     public async Task EndVotingAsync()
@@ -73,7 +73,7 @@ public sealed class PlaywrightChatReader : IAsyncDisposable
         _votes.BeginNewWindow();
         _votingActive = false;
         try { Console.Error.WriteLine($"[control] voting ended: {outcome} ({snap.Count})"); } catch { }
-        Log.Information("Voting window ended (manual): {Outcome} count={Count}", outcome, snap.Count);
+        Log.Information("Voting window ended (via command): {Outcome} count={Count}", outcome, snap.Count);
     }
 
     private async Task<IBrowser> LaunchBrowserAsync(IPlaywright playwright)
