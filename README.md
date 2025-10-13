@@ -107,7 +107,9 @@ pump-chat-reader --token <TOKEN> --cfg ./my-commands.json --verbose
   "VoteWindowSeconds": 60,
   "EnforceOneVotePerUser": true,
   "EmitOnWindowClose": true,
-  "CaseInsensitive": true
+  "CaseInsensitive": true,
+  "HeartbeatEnabled": false,
+  "HeartbeatIntervalSeconds": 2
 }
 ```
 Fields:
@@ -117,6 +119,8 @@ Fields:
 - `EnforceOneVotePerUser`: One command counted per user per active window.
 - `EmitOnWindowClose`: Emit a vote_result line once each window completes.
 - `CaseInsensitive`: Case-insensitive detection.
+- `HeartbeatEnabled`: When true and running in manual pipe mode, emits a heartbeat line periodically for liveness.
+- `HeartbeatIntervalSeconds`: Interval (in seconds) for heartbeats; ignored when `HeartbeatEnabled` is false.
 
 Change config while the app is stopped; restart to apply.
 
@@ -205,7 +209,7 @@ while (true)
 |-------|-------|-----|
 | No events emitted | Wrong token or chat not yet loaded | Verify token page manually / use `--session` first |
 | Session mode never saves | Chat selector not matched | Ensure chat actually appears; extend logic if UI changes |
-| Pipe never outputs | Consumer not connected yet | Connect a pipe client; events before connection are dropped |
+| Pipe never outputs | Consumer not connected yet | Connect a pipe client; events before connection are buffered when using pipe mode |
 | Regex misses commands | Token not isolated by whitespace | Add distinct prefixes or refine pattern in code (open issue) |
 | Playwright launch error | Edge/Chromium channel mismatch | It auto-falls-back; try deleting browsers cache or update Playwright |
 

@@ -17,4 +17,9 @@
   <ItemGroup>
     <None Include="command-config.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <!-- Exclude example sources from this project build -->
+  <ItemGroup>
+    <Compile Remove="examples\**\*.cs" />
+    <None Include="examples\**\*.*" />
+  </ItemGroup>
 </Project>

@@ -7,21 +7,23 @@ public sealed class VoteAggregator
 {
     private readonly TimeSpan _window;
     private readonly bool _enforcePerUser;
+    private readonly bool _timeBasedRollover;
     private DateTimeOffset _windowStart;
     private readonly Dictionary<string,int> _tally = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _votedUsers = new(StringComparer.OrdinalIgnoreCase);
 
-    public VoteAggregator(TimeSpan window, bool enforcePerUser)
+    public VoteAggregator(TimeSpan window, bool enforcePerUser, bool timeBasedRollover = true)
     {
         _window = window;
         _enforcePerUser = enforcePerUser;
+        _timeBasedRollover = timeBasedRollover;
         _windowStart = DateTimeOffset.UtcNow;
     }
 
     public void Add(string user, string command)
     {
         var now = DateTimeOffset.UtcNow;
-        if (now - _windowStart > _window)
+        if (_timeBasedRollover && now - _windowStart > _window)
         {
             // rollover
             _tally.Clear();
@@ -32,6 +34,17 @@ public sealed class VoteAggregator
         if (_enforcePerUser) _votedUsers.Add(user);
         _tally.TryGetValue(command, out var cur);
         _tally[command] = cur + 1;
+    }
+
+    /// <summary>
+    /// Force-begin a new window starting now (or at a provided timestamp).
+    /// </summary>
+    public void BeginNewWindow(DateTimeOffset? now = null)
+    {
+        var at = now ?? DateTimeOffset.UtcNow;
+        _tally.Clear();
+        _votedUsers.Clear();
+        _windowStart = at;
     }
 
     public VoteResult Snapshot()

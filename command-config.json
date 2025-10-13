@@ -1,5 +1,5 @@
 {
-  "Commands": ["!glow", "!wave", "!shake"],
+  "Commands": ["!up", "!down", "!right", "!left"],
   "VoteModeEnabled": true,
   "VoteWindowSeconds": 60,
   "EnforceOneVotePerUser": true,

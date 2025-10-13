@@ -26,6 +26,16 @@ public sealed class CommandConfig
     /// <summary>Case-insensitive (default) command matching.</summary>
     public bool CaseInsensitive { get; set; } = true;
 
+    /// <summary>
+    /// Optional heartbeat emission when running in manual pipe mode. Default is false (no heartbeats).
+    /// </summary>
+    public bool HeartbeatEnabled { get; set; } = false;
+
+    /// <summary>
+    /// Heartbeat interval in seconds when HeartbeatEnabled is true. Default 2 seconds.
+    /// </summary>
+    public int HeartbeatIntervalSeconds { get; set; } = 2;
+
     public static CommandConfig Load(string path)
     {
         if (!File.Exists(path))
@@ -34,7 +44,9 @@ public sealed class CommandConfig
             {
                 Commands = new() { "!glow", "!wave", "!shake" },
                 VoteModeEnabled = true,
-                VoteWindowSeconds = 60
+                VoteWindowSeconds = 60,
+                HeartbeatEnabled = false,
+                HeartbeatIntervalSeconds = 2
             };
             var jsonSample = JsonSerializer.Serialize(sample, new JsonSerializerOptions { WriteIndented = true });
             File.WriteAllText(path, jsonSample);
