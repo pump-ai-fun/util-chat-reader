@@ -36,6 +36,9 @@ public sealed class CommandConfig
     /// </summary>
     public int HeartbeatIntervalSeconds { get; set; } = 2;
 
+    /// <summary>
+    /// Load config from disk; if missing, create a sample file and return defaults.
+    /// </summary>
     public static CommandConfig Load(string path)
     {
         if (!File.Exists(path))

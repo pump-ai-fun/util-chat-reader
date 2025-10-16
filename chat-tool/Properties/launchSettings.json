@@ -1,0 +1,8 @@
+{
+  "profiles": {
+    "ChatReader": {
+      "commandName": "Project",
+      "commandLineArgs": "--token 2uzAL2qiekJXZaHGAN9X4R5dneDAxjv7YbLiDU8gpump --mode pipe --path pump_chat_events_pipe --commands \"!up,!down,!left, !right\""
+    }
+  }
+}

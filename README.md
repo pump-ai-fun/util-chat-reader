@@ -1,106 +1,61 @@
 # pump-chat-reader
 
-Reads live [Pump.fun](https://pump.fun) token chat in real time with Playwright, detects configured command tokens (e.g. `!wave`, `#boom`), optionally aggregates *vote windows*, and emits normalized events to either a flat file or a named pipe for downstream consumers (game engines, bots, overlays, lighting controllers, etc.).
+Reads live Pump.fun token chat using Playwright, detects configured command tokens (e.g., !wave), optionally aggregates time-based vote windows, and emits normalized events to either a file, named pipes, or returns a winning command via std mode.
 
----
-## Table of Contents
-1. Features
-2. Quick Start
-3. Installation
-4. Usage
-5. Command / Vote Configuration
-6. Event Output Formats
-7. Session Mode (Login & Persisting Cookies)
-8. Architecture Overview
-9. Integrating with Other Apps
-10. Troubleshooting
-11. Roadmap / Ideas
-12. Contributing
-13. License
+Note: Named pipes are Windows-only. File and std modes are cross-platform.
 
----
-## 1. Features
-- Headless (or visible) Playwright browser scrapes live Pump.fun chat.
-- Simple JSON config defines any number of command tokens (case-insensitive by default).
-- Optional voting mode with rolling time windows (e.g. 60s) and per-user vote enforcement.
-- Emits lightweight, line-oriented events (easy to parse in any language).
-- Output targets:
-  - Append to UTF-8 file.
-  - Named pipe (Windows) for near-zero latency IPC.
-- Robust tokenized command detection using safe, pre-escaped regex alternation.
-- Session bootstrap mode to persist authenticated context (storage state) to `./sessions.data`.
-- Structured logging with Serilog (console + rolling log files under `./logs`).
-- Minimal external dependencies: Playwright + Spectre.Console.Cli + Serilog.
+## Quick start
+- Requires .NET 8 SDK
+- Build: `dotnet build -c Release`
+- First run creates a sample `command-config.json` if missing
 
----
-## 2. Quick Start
-```bash
-# Clone
-git clone <your-fork-or-repo-url>
-cd util-chat-reader
+Examples:
+- Pipe mode (default):
+  - `pump-chat-reader --token <TOKEN_ENDING_WITH_pump>`
+- File mode:
+  - `pump-chat-reader --token <TOKEN> --mode file --pipe-name ./events.log`
+- Std mode (exit code = winning token index):
+  - `pump-chat-reader --token <TOKEN> --mode std --commands "!a,!b,!c"`
 
-# Restore & build (.NET 8 SDK required)
-dotnet build -c Release
-
-# First run will auto-create a sample command-config.json
-./bin/Release/net8.0/pump-chat-reader --token <TOKEN_ADDRESS_ENDING_WITH_pump>
+## Usage
 ```
-Example:
-```bash
-pump-chat-reader --token 7abc1234567890abcdef1234567890abcdef1234567890abcdefpump
+pump-chat-reader --token <TOKEN> [--mode file|pipe|std] [--pipe-name <PATH>] [--cfg <CONFIG>] [--commands <TOKENS>] [--vote-window <SECONDS>] [--session] [--verbose]
 ```
+Options:
+- `--token <TOKEN>`: Pump.fun token address (must end with `pump`). Required.
+- `--mode <MODE>`: `pipe` (default), `file`, or `std`.
+- `--pipe-name <PATH>`: Base pipe name when `mode=pipe` (creates `<base>-vote` and `<base>-listen`, and a control pipe at `<base>`). When `mode=file`, this is the output file path.
+- `--cfg <CONFIG>`: Path to command config JSON. Default `./command-config.json`.
+- `--commands <TOKENS>`: Comma-separated command tokens to override config (e.g., `"!glow,!wave,!shake"`).
+- `--vote-window <SECONDS>`: Vote window length in seconds (min enforced = 5).
+- `--session`: Opens a visible browser; waits for chat; saves `./sessions.data` then exits. Use for initial login/cookies.
+- `--verbose`: Enable verbose logging.
 
----
-## 3. Installation
-### Prerequisites
-- .NET 8 SDK: https://dotnet.microsoft.com/en-us/download
-- Playwright browsers (first run will download automatically). If you ever need: `pwsh -c "npx playwright install"` (normally not required because the NuGet package manages it).
+## Emitted events
+- Vote results (when vote mode is enabled):
+  - `vote_result|<EmitTS>|<WindowStart>|<WindowEnd>|<WinningCommandOrNOTHING>|<WinningCount>`
+- Immediate detections (when not in vote mode or when listen mode is enabled):
+  - `command|<ISO8601_TS>|<User>|<Command>`
+  - or `listen|<ISO8601_TS>|<User>|<Command>` in listen mode
+- Heartbeats (manual pipe mode only if enabled in config):
+  - `heartbeat|<ISO8601_TS>|votingActive=<bool>|listenActive=<bool>`
 
-### Build From Source
-```bash
-dotnet restore
-dotnet publish -c Release -r win-x64 --self-contained false -o publish/
-```
-Run from publish folder:
-```bash
-./publish/pump-chat-reader --help
-```
+In pipe mode, events are written to two data pipes:
+- `<base>-vote` for voting events
+- `<base>-listen` for command/listen/heartbeat events
 
-### (Optional) Global Tool Packaging (Future)
-Planned: pack as a dotnet tool for `dotnet tool install -g pump-chat-reader`.
+A command/control pipe `<base>` accepts:
+- `vote-start`: begin a new vote window and start tallying
+- `vote-end`: end current vote window and emit a `vote_result`
+- `listen`: enable immediate command notifications (`listen|...`)
 
----
-## 4. Usage
-```
-pump-chat-reader --token <TOKEN> [--mode file|pipe] [--path <OUTPUT>] [--cfg <CONFIG>] [--session] [--verbose]
-```
-| Option | Description | Default |
-|--------|-------------|---------|
-| `--token` | Pump.fun token address (must end with `pump`). | (required) |
-| `--mode` | Output sink: `file` or `pipe`. | `file` |
-| `--path` | File path (when mode=file) or named pipe name (when mode=pipe). | `./chat-output.out` |
-| `--cfg` | Path to command config JSON. | `./command-config.json` |
-| `--session` | Launch visible browser to capture login/auth session then exit. | off |
-| `--verbose` | Enable verbose (Debug) logging. | off |
+## Std mode exit code
+- After the first vote window completes, the process exits with:
+  - 0: no votes (NOTHING) or winner not in the provided command list
+  - N (1-based): index of winning token in the active command list
 
-### Examples
-Output to file:
-```bash
-pump-chat-reader --token <TOKEN> --cfg ./command-config.json --mode file --path ./events.log
+## Config file (command-config.json)
 ```
-Output to a named pipe (consumer connects separately):
-```bash
-pump-chat-reader --token <TOKEN> --mode pipe --path pump_chat_pipe
-```
-Verbose + custom config:
-```bash
-pump-chat-reader --token <TOKEN> --cfg ./my-commands.json --verbose
-```
-
----
-## 5. Command / Vote Configuration
-`command-config.json` (auto-created if missing):
-```json
 {
   "Commands": ["!glow", "!wave", "!shake"],
   "VoteModeEnabled": true,
@@ -112,137 +67,14 @@ pump-chat-reader --token <TOKEN> --cfg ./my-commands.json --verbose
   "HeartbeatIntervalSeconds": 2
 }
 ```
-Fields:
-- `Commands`: Exact tokens to search for (include prefix like `!` if desired). Matching is word/token based (ensures boundaries).
-- `VoteModeEnabled`: If true, commands are tallied instead of emitted individually.
-- `VoteWindowSeconds`: Rolling window length (min enforced internally = 5s).
-- `EnforceOneVotePerUser`: One command counted per user per active window.
-- `EmitOnWindowClose`: Emit a vote_result line once each window completes.
-- `CaseInsensitive`: Case-insensitive detection.
-- `HeartbeatEnabled`: When true and running in manual pipe mode, emits a heartbeat line periodically for liveness.
-- `HeartbeatIntervalSeconds`: Interval (in seconds) for heartbeats; ignored when `HeartbeatEnabled` is false.
+Notes:
+- `Commands` are matched as whole tokens (case-insensitive by default).
+- `VoteModeEnabled` is forced ON for `pipe` and `std` modes.
 
-Change config while the app is stopped; restart to apply.
+## Troubleshooting
+- No events: verify token and that chat loads; try `--session` once to persist cookies.
+- Pipe not receiving: ensure a client connects; server recreates on disconnect and buffers events.
+- Increase verbosity with `--verbose` and check `./logs/pump-chat-reader.log`.
 
----
-## 6. Event Output Formats
-All events are single UTF-8 lines (newline terminated). Fields use pipe `|` delimiters for easy splitting.
-
-### a) Command Events (when VoteModeEnabled = false)
-```
-command|<ISO8601_TS>|<User>|<Command>
-```
-Example:
-```
-command|2024-09-09T12:34:56.7890123Z|AlphaTrader|!wave
-```
-
-### b) Vote Result Events (when VoteModeEnabled = true)
-```
-vote_result|<EmitTS>|<WindowStart>|<WindowEnd>|<WinningCommandOrNOTHING>|<WinningCount>
-```
-Example:
-```
-vote_result|2024-09-09T12:35:00.005Z|2024-09-09T12:34:00.000Z|2024-09-09T12:35:00.000Z|!glow|17
-```
-If no votes were cast, `WinningCommandOrNOTHING` is `NOTHING` and count is `0`.
-
-(Internal tally per command is retained only in-memory; expose if needed in future.)
-
----
-## 7. Session Mode (Login & Persisting Cookies)
-Some chats may require you to be authenticated for full content. Use session mode once:
-```bash
-pump-chat-reader --token <TOKEN> --session
-```
-This launches a **visible** Edge (or Chromium fallback) window. Log in / solve captchas / accept cookies. When the chat appears, the tool saves storage state to `./sessions.data` and exits. Subsequent non-session runs reuse that file (cookies / local storage) headlessly.
-
-If the chat does not appear within 5 minutes, it times out (no session saved).
-
-Delete `sessions.data` to force a fresh login.
-
----
-## 8. Architecture Overview
-```
-??????????????????     ??????????????????????     ????????????????????????
-? Playwright Page ? ??? ? PlaywrightChatReader? ??? ? IEventSink (file/pipe)?
-??????????????????     ??????????????????????     ????????????????????????
-           ?                         ?
-           ?  Regex token scan       ? VoteAggregator (optional)
-           ?                         ?
-      Raw chat nodes           Window tally & snapshot
-```
-Core components:
-- `PlaywrightChatReader`: Navigates to token page, locates chat root, incremental poll, regex command extraction.
-- `VoteAggregator`: Maintains a rolling window + per-user vote sets.
-- `IEventSink` & implementations: Abstraction for event emission (file or named pipe).
-- `CommandConfig`: JSON-configurable behavior.
-
-Polling loop intentionally simple (250ms delay) to avoid over-complication while keeping latency low.
-
----
-## 9. Integrating with Other Apps
-### File Tail
-Any language can tail the output file:
-```bash
-powershell -Command "Get-Content -Path events.log -Wait"
-```
-### Named Pipe (C# consumer example)
-```csharp
-using var client = new NamedPipeClientStream(".", "pump_chat_pipe", PipeDirection.In);
-client.Connect();
-using var reader = new StreamReader(client);
-while (true)
-{
-    var line = reader.ReadLine();
-    if (line == null) break;
-    // parse
-}
-```
-### Game Engine / OBS / Lights
-- Pipe is ideal for low-latency triggers (e.g. `!wave` triggers particle system).
-- Vote results can drive periodic larger effects.
-
----
-## 10. Troubleshooting
-| Issue | Cause | Fix |
-|-------|-------|-----|
-| No events emitted | Wrong token or chat not yet loaded | Verify token page manually / use `--session` first |
-| Session mode never saves | Chat selector not matched | Ensure chat actually appears; extend logic if UI changes |
-| Pipe never outputs | Consumer not connected yet | Connect a pipe client; events before connection are buffered when using pipe mode |
-| Regex misses commands | Token not isolated by whitespace | Add distinct prefixes or refine pattern in code (open issue) |
-| Playwright launch error | Edge/Chromium channel mismatch | It auto-falls-back; try deleting browsers cache or update Playwright |
-
-Increase verbosity with `--verbose` and check `./logs/pump-chat-reader.log`.
-
----
-## 11. Roadmap / Ideas
-- Emit full vote tallies JSON line (`vote_tally|...|{...}`) optionally.
-- WebSocket output sink.
-- Cross-platform named pipe / Unix domain socket support.
-- Live reload of command config.
-- Packaging as a global dotnet tool.
-- Docker image.
-- Test harness with synthetic chat HTML.
-
-Open issues / PRs welcomed.
-
----
-## 12. Contributing
-1. Fork + branch (`feature/xyz`).
-2. Add/update tests if/when they exist (future test project planned).
-3. Run `dotnet format` (if configured) & ensure build passes.
-4. Submit PR with concise description.
-
----
-## 13. License
-Choose a license (MIT / Apache-2.0 / etc.) and place it in `LICENSE`. (Current: UNLICENSED placeholder.)
-
----
-## Appendix: Design Notes
-- Chat scanning uses a sliding window of most recent ~30 nodes to reduce DOM calls.
-- Regex pattern pre-compiles alternation of escaped tokens and applies word-boundary style lookarounds: `(?<=^|\s)(token1|token2)(?=$|\s)`.
-- VoteAggregator resets window by time rather than by explicit tick to stay deterministic.
-- Emission lines are intentionally narrow to keep overhead minimal.
-
-Enjoy building reactive stream overlays, bots, and real-time experiences with pump-chat-reader!
+## License
+Choose a license (MIT/Apache-2.0/etc.).

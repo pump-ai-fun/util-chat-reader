@@ -2,7 +2,7 @@
   "profiles": {
     "NamedPipeClientDemo": {
       "commandName": "Project",
-      "commandLineArgs": "pump_chat_events_pipe"
+      "commandLineArgs": "chat_tool_pipe"
     }
   }
 }

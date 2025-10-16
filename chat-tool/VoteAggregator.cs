@@ -1,7 +1,7 @@
 namespace ChatReader;
 
 /// <summary>
-/// Aggregates votes over a moving window. Not thread heavy; single-producer pattern.
+/// Aggregates votes over a moving window. Designed for single-threaded producer usage.
 /// </summary>
 public sealed class VoteAggregator
 {
@@ -12,6 +12,12 @@ public sealed class VoteAggregator
     private readonly Dictionary<string,int> _tally = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _votedUsers = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// Create a new aggregator.
+    /// </summary>
+    /// <param name="window">Window duration.</param>
+    /// <param name="enforcePerUser">If true, only first vote per user counts per window.</param>
+    /// <param name="timeBasedRollover">If true, window rolls automatically after duration; otherwise controlled manually.</param>
     public VoteAggregator(TimeSpan window, bool enforcePerUser, bool timeBasedRollover = true)
     {
         _window = window;
@@ -20,6 +26,9 @@ public sealed class VoteAggregator
         _windowStart = DateTimeOffset.UtcNow;
     }
 
+    /// <summary>
+    /// Add a vote for a command from a user (respects per-user enforcement).
+    /// </summary>
     public void Add(string user, string command)
     {
         var now = DateTimeOffset.UtcNow;
@@ -47,6 +56,9 @@ public sealed class VoteAggregator
         _windowStart = at;
     }
 
+    /// <summary>
+    /// Snapshot current tallies and winning command. Does not mutate state.
+    /// </summary>
     public VoteResult Snapshot()
     {
         var end = _windowStart + _window;
